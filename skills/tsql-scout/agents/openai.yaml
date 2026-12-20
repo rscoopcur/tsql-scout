@@ -1,0 +1,4 @@
+interface:
+  display_name: "TSQL Scout"
+  short_description: "Inspect SQL Server schemas and run read-only T-SQL"
+  default_prompt: "Use $tsql-scout to verify the SQL Server target and inspect only the relevant schema and rows."

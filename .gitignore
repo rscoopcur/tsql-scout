@@ -1,0 +1,12 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+*.log
+*.connection.json
+.env
+.env.*
+/dist/
+/artifacts/
+TestResults/

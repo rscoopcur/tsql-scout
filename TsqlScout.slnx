@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="TsqlScout.csproj" />
+  <Project Path="TsqlScout.Tests/TsqlScout.Tests.csproj" />
+</Solution>
