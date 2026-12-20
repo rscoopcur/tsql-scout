@@ -27,12 +27,12 @@ Confirm the server and database before reading data. Stop if the target is unexp
 ## Read only what you need
 
 ```sh
-tsql-scout get-table-schema dbo.Products --output compact
-tsql-scout get-database-schema --schema dbo --output compact
-tsql-scout run-query --sql "SELECT TOP (10) ProductId FROM dbo.Products ORDER BY ProductId" --max-rows 10 --timeout-seconds 30 --output compact
+tsql-scout get-table-schema dbo.Products
+tsql-scout get-database-schema --schema dbo
+tsql-scout run-query --sql "SELECT TOP (10) ProductId FROM dbo.Products ORDER BY ProductId" --max-rows 10 --timeout-seconds 30
 ```
 
-Replace the example identifiers with verified schema names. Prefer one table over a whole schema. Use an ordered `TOP` to bound server work. The default result limit is 200 rows and the maximum is 1,000. Check `success` and `error` before interpreting `data`. In compact JSON match `Rows` to `Columns` by position and check `Truncated`. For schema arrays use `ColumnFields`.
+Replace the example identifiers with verified schema names. Prefer one table over a whole schema. Use an ordered `TOP` to bound server work. The default result limit is 200 rows and the maximum is 1,000. Check `success` and `error` before interpreting `data`. TSQL Scout 2.0 defaults to compact JSON. Use `--output detailed` (alias `--output json`) for named rows and full schema objects. In compact JSON match `Rows` to `Columns` by position and check `Truncated`. For schema arrays use `ColumnFields`.
 
 TSQL Scout supports read-only queries. Do not attempt writes, migrations, stored procedure execution or hook management. Explain the limitation if asked.
 

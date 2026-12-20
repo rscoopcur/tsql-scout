@@ -1,6 +1,6 @@
 # TSQL Scout
 
-`tsql-scout` helps coding agents work faster with SQL Server. Check connectivity once, inspect only the table you need and request compact JSON to keep repeated column names out of the agent context. Developers can use the same commands with `--output text`.
+`tsql-scout` helps coding agents work faster with SQL Server. Check connectivity once, inspect only the table you need and get compact JSON by default to keep repeated column names out of the agent context. Developers can use the same commands with `--output text`.
 
 ## Install the Codex skill
 
@@ -13,8 +13,8 @@ Use a read-only SQL account. With the .NET 10 SDK, run these commands from the s
 ```powershell
 $env:TSCOUT_CONNECTION_STRING = 'Server=sql.example.org;Database=Sample;Integrated Security=true;Encrypt=true'
 dotnet run -- check-connection
-dotnet run -- get-table-schema dbo.Products --output compact
-dotnet run -- run-query --sql "SELECT TOP (5) ProductId FROM dbo.Products ORDER BY ProductId" --output compact
+dotnet run -- get-table-schema dbo.Products
+dotnet run -- run-query --sql "SELECT TOP (5) ProductId FROM dbo.Products ORDER BY ProductId"
 Remove-Item Env:TSCOUT_CONNECTION_STRING
 ```
 
@@ -156,7 +156,24 @@ dotnet run -- get-table-schema dbo.Products --output text
 
 ## Output format
 
-Default output is single-line JSON with a stable top-level envelope. The example is formatted for readability.
+**Upgrading to 2.0**
+
+Compact JSON is now the default. If your script reads named row properties or full schema objects, add `--output detailed`. Existing `--output json` commands keep their previous behavior.
+
+| Option | Result |
+| --- | --- |
+| Omitted or `--output compact` | JSON with positional row and schema arrays |
+| `--output detailed` or `--output json` | JSON with named row fields and full schema objects |
+| `--output text` | Human-readable text |
+
+For `SELECT 1 AS id, NULL AS note`, compact `data.Rows` is `[[1,null]]`. Detailed `data.Rows` is `[{"id":1,"note":null}]`.
+
+```sh
+tsql-scout run-query --sql "SELECT 1 AS id, NULL AS note"
+tsql-scout run-query --sql "SELECT 1 AS id, NULL AS note" --output detailed
+```
+
+Both JSON modes use the same single-line envelope. The following example is formatted for readability.
 
 ```json
 {
@@ -194,10 +211,9 @@ Query output includes:
 
 ### Compact JSON
 
-Use `--output compact` for smaller machine-readable results. For example, run
-`dotnet run -- run-query --sql "SELECT 1 AS id, NULL AS note" --output compact`.
+The default format avoids repeating field names for every row.
 
-- Query `data.Rows` contains arrays such as `[[1,null]]`. Match each position to the same position in `data.Columns`, including repeated or unnamed columns. JSON and text keep object rows. Duplicate keys (ignoring case) get suffixes starting at `_2`, skipping existing names. Column metadata retains the original labels.
+- Query `data.Rows` contains arrays such as `[[1,null]]`. Match each position to the same position in `data.Columns`, including repeated or unnamed columns. Detailed JSON and text keep object rows. Duplicate keys (ignoring case) get suffixes starting at `_2`, skipping existing names. Column metadata retains the original labels.
 - Schema `data.ColumnFields` gives the field order for each column array in `data.Tables` or, for a single table, `data.Table`. Reconstruct `FullyQualifiedName` as `Schema + "." + Name`. Indexes, primary keys and foreign keys keep their original structure.
 - Nulls, empty strings and long cells are preserved. The usual limit of 200 rows (maximum 1,000) still applies. Check `data.Truncated` for additional rows. Use an explicit ordered `TOP` or pagination in SQL to bound server work.
 - A complete `--connection-string` bypasses the local profile lookup. Individual connection options still merge with the cache.

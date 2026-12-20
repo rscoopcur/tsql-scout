@@ -174,7 +174,7 @@ internal static class CliApplication
         ResolvedConnection? connection,
         IReadOnlyList<string>? warnings = null,
         string? errorType = null,
-        OutputFormat format = OutputFormat.Json)
+        OutputFormat format = OutputFormat.Compact)
     {
         var envelope = ResultEnvelope.CreateFailure(command, connection, warnings ?? Array.Empty<string>(), error, errorType);
         return ResultWriter.WriteAsync(format, envelope);

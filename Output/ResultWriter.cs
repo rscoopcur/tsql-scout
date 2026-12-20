@@ -11,7 +11,7 @@ internal static class ResultWriter
     {
         switch (format)
         {
-            case OutputFormat.Json:
+            case OutputFormat.Detailed:
             case OutputFormat.Compact:
                 Console.WriteLine(Serialize(format, envelope));
                 break;
@@ -82,7 +82,7 @@ internal static class ResultWriter
 
 internal enum OutputFormat
 {
-    Json,
     Compact,
+    Detailed,
     Text
 }

@@ -34,7 +34,7 @@ public class CompactOutputTests
     [Fact]
     public void CompactRowsPreserveValuesAndNamedRowsAvoidCollisions()
     {
-        var format = CommandLineParser.Parse(["run-query", "--sql", "SELECT 1", "--output", "compact"]).Command.OutputFormat;
+        var format = CommandLineParser.Parse(["run-query", "--sql", "SELECT 1"]).Command.OutputFormat;
         Assert.Equal(OutputFormat.Compact, format);
         var names = new[] { "item", "ITEM", "item_2", "", "", "value" };
         var columns = names.Select(n => new QueryColumn(n, "sql_variant", "Object", true)).ToList();
@@ -42,8 +42,12 @@ public class CompactOutputTests
         object?[] values = [null, "", longText, 0, false, 123.4567890123456789m];
         var query = new QueryResult(1, false, columns, [values]);
         var envelope = ResultEnvelope.CreateSuccess("run-query", null, ["warning"], query);
-        var json = ResultWriter.Serialize(OutputFormat.Json, envelope);
+        string Render(string mode) => ResultWriter.Serialize(
+            CommandLineParser.Parse(["run-query", "--sql", "SELECT 1", "--output", mode]).Command.OutputFormat, envelope);
+        var json = Render("detailed");
+        Assert.Equal(json, Render("json"));
         var compact = ResultWriter.Serialize(format, envelope);
+        Assert.Equal(compact, Render("compact"));
         Assert.DoesNotContain('\n', json);
         Assert.True(Encoding.UTF8.GetByteCount(compact) < Encoding.UTF8.GetByteCount(json));
         var named = JsonSerializer.Deserialize<JsonElement>(json).GetProperty("data").GetProperty("Rows")[0];
@@ -69,7 +73,11 @@ public class CompactOutputTests
         var table = new TableSchemaResult("dbo", "T", "dbo.T", [column], ["id"], [], []);
         object result = single ? table : new DatabaseSchemaResult("db", ["dbo"], [table]);
         var envelope = ResultEnvelope.CreateSuccess(single ? "get-table-schema" : "get-database-schema", null, [], result);
-        var data = JsonSerializer.Deserialize<JsonElement>(ResultWriter.Serialize(OutputFormat.Compact, envelope)).GetProperty("data");
+        string[] args = single ? ["get-table-schema", "dbo.T"] : ["get-database-schema"];
+        var format = CommandLineParser.Parse(args).Command.OutputFormat;
+        var detailed = CommandLineParser.Parse([.. args, "--output", "detailed"]).Command.OutputFormat;
+        Assert.Equal(JsonSerializer.Serialize(envelope), ResultWriter.Serialize(detailed, envelope));
+        var data = JsonSerializer.Deserialize<JsonElement>(ResultWriter.Serialize(format, envelope)).GetProperty("data");
         var output = single ? data.GetProperty("Table") : data.GetProperty("Tables")[0];
         var fields = data.GetProperty("ColumnFields").EnumerateArray().Select(f => f.GetString()!).ToArray();
         var values = output.GetProperty("Columns")[0].EnumerateArray().ToArray();

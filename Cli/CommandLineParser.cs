@@ -131,12 +131,12 @@ internal static class CommandLineParser
           --timeout-seconds <positive integer> (default 30)
 
         Shared options:
-          --output <json|compact|text>
+          --output <compact|detailed|json|text> (default: compact)
           --help
 
         Notes:
           - If no command is provided but connection options are supplied, the tool runs check-connection.
-          - Use --output compact for smaller agent responses. Use a read-only SQL account.
+          - Use --output detailed for named JSON fields. The json alias gives the same output. Use a read-only SQL account.
           - run-query is read-only and rejects write or side-effect SQL.
         """;
 
@@ -264,10 +264,10 @@ internal static class CommandLineParser
     private static OutputFormat ParseOutputFormat(string value) =>
         value.ToLowerInvariant() switch
         {
-            "json" => OutputFormat.Json,
+            "detailed" or "json" => OutputFormat.Detailed,
             "compact" => OutputFormat.Compact,
             "text" => OutputFormat.Text,
-            _ => throw new CommandLineException($"Unsupported output format '{value}'. Use 'json', 'compact' or 'text'.")
+            _ => throw new CommandLineException($"Unsupported output format '{value}'. Use 'compact', 'detailed', 'json' or 'text'.")
         };
 }
 
@@ -288,7 +288,7 @@ internal sealed class ParsedCommand
     public string? SqlFilePath { get; set; }
     public int? MaxRows { get; set; }
     public int? TimeoutSeconds { get; set; }
-    public OutputFormat OutputFormat { get; set; } = OutputFormat.Json;
+    public OutputFormat OutputFormat { get; set; } = OutputFormat.Compact;
     public CancellationToken CancellationToken { get; set; } = CancellationToken.None;
 }
 
