@@ -1,3 +1,3 @@
 using TsqlScout.Cli;
 
-return await CliApplication.RunAsync(args);
+return await Capabilities.TryRunAsync(args) ?? await CliApplication.RunAsync(args);
