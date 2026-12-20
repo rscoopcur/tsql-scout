@@ -81,9 +81,50 @@ get-table-schema <schema.table>
 run-query (--sql <sql> | --file <path>)
 show-connection-cache
 clear-connection-cache
+search <name> --type <column|table|view|procedure|function|trigger|type|constraint|synonym>
+capabilities [--connected]
+describe <schema.name>
+definition <schema.name>
+relationships <schema.name> [--direction <incoming|outgoing|both>] [--depth <1..10>] [--infer]
+dependencies <schema.name> [--direction <incoming|outgoing|both>] [--depth <1..10>]
+help <command>
+<command> --help
+--version
 ```
 
 If you provide connection flags without a verb, the tool behaves like `check-connection`.
+
+## Discovery in 2.1
+
+Start with `tsql-scout --version`, `tsql-scout capabilities` or `tsql-scout help search`. Version, help and offline capabilities do not load a connection profile or contact SQL Server. `capabilities --connected` explicitly opts into connection resolution and reports effective database/server permissions as `granted`, `denied` or `unknown`. Object-level grants can differ; unknown never means denied.
+
+Search an exact name across visible schemas. Names containing `%` or `_` are literal, not wildcard patterns. Column search includes columns on visible tables and views; object search uses an explicit object type.
+
+```sh
+tsql-scout search CustomerId --type column --max-rows 50
+tsql-scout search Customers --type table
+tsql-scout search RecentCustomers --type view
+tsql-scout describe alpha.Customers
+tsql-scout definition alpha.RecentCustomers
+```
+
+`describe` returns object identity and bounded column/parameter metadata. `definition` returns module text when visible. Inspect `data.Status` before using either result: `found`, `missing-or-invisible`, `ambiguous`, `non-module`, `encrypted`, `denied` and `unavailable` distinguish the outcomes. Null text alone does not prove encryption. Object commands require two-part names in the current database. Bracket names with spaces or embedded dots, and escape `]` as `]]`, for example `[sales.data].[order]]archive]`. Cross-database names are rejected.
+
+Traverse declared foreign keys or local resolved SQL dependencies:
+
+```sh
+tsql-scout relationships alpha.Customer --direction both --depth 2
+tsql-scout relationships alpha.Customer --direction incoming --infer --max-rows 100
+tsql-scout dependencies alpha.RecentCustomers --direction outgoing --depth 3
+```
+
+Both commands default to `--direction both --depth 1`. Depth accepts 1 through 10; `--max-rows` bounds returned edges (default 200, maximum 1,000). The timeout applies to each catalog query. Outgoing edges lead from the referencing object to the referenced object; incoming edges follow the reverse direction. Breadth-first traversal emits cycle edges once. Composite foreign-key columns appear in constraint ordinal order, without cutting a key in half to satisfy the edge cap.
+
+Graph data has `Status`, `Root`, `Direction`, `Depth`, `MetadataVisibility`, `Truncated`, `Nodes` and `Edges`. Nodes include IDs, schema/object names, bracket-qualified names and SQL type codes. Each edge has `Kind`, `Name`, `From`, `To` and ordered `Columns` (`Ordinal`, `FromColumn`, `ToColumn`); dependency edges have empty column arrays. Graph structures keep these named fields in both JSON formats. `Truncated` means the edge bound omitted visible results, not that additional levels were requested beyond `Depth`.
+
+`Kind` distinguishes `foreign-key`, `dependency` and `inferred`. Inference is disabled unless `relationships --infer` is supplied. The heuristic suggests compatible same-name columns pointing to a single-column primary key named `<TableName>Id` in the same schema, for example `alpha.CustomerNote.CustomerId` to `alpha.Customer.CustomerId`. These are suggestions, not declared constraints or proof of data integrity. `dependencies --infer` is invalid.
+
+Metadata follows SQL Server permissions. Graph endpoints must both be visible in `sys.objects`; unresolved and cross-database/server dependency names are omitted. `MetadataVisibility` is always `partial-or-unknown`: empty edges do not establish absence of relationships. Missing roots return `missing-or-invisible`; denied dependency catalog access returns `denied`, and unavailable catalogs return `unavailable`. The dependency command uses `sys.sql_expression_dependencies` (SQL Server 2008 or later); SQL Server 2005 returns `unavailable` for that command. Dynamic SQL and runtime references are outside this catalog's coverage. All discovery commands accept the shared output, row-limit and timeout options.
 
 ## Connection settings and precedence
 

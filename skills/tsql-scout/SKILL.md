@@ -1,6 +1,6 @@
 ---
 name: tsql-scout
-description: Use TSQL Scout to help agents inspect Microsoft SQL Server schemas, check connections and run bounded read-only T-SQL queries. Use for table columns, keys, indexes and relationships.
+description: Use TSQL Scout to inspect Microsoft SQL Server schemas, discover columns and objects, describe objects, read module definitions, traverse foreign keys and dependencies, check capabilities and run bounded read-only T-SQL queries.
 ---
 
 # TSQL Scout
@@ -9,7 +9,7 @@ Use `tsql-scout` to help agents work faster. Fetch only the tables and rows need
 
 ## Run TSQL Scout
 
-Run `tsql-scout --help` to confirm the executable is available. If it is missing from PATH, resolve the bundled executable relative to this file or use the installed Windows executable at `$HOME/.dotnet/tools/tsql-scout.exe`.
+Run `tsql-scout --version` and `tsql-scout capabilities` to confirm the executable and supported commands. Version, help and offline capabilities require no credentials or connection. Use `tsql-scout <command> --help` or `tsql-scout help <command>` for exact syntax. If it is missing from PATH, resolve the bundled executable relative to this file or use the installed Windows executable at `$HOME/.dotnet/tools/tsql-scout.exe`.
 
 - Windows x64 uses `assets/bin/win-x64/tsql-scout.exe`.
 - Linux x64 uses `assets/bin/linux-x64/tsql-scout`.
@@ -32,7 +32,37 @@ tsql-scout get-database-schema --schema dbo
 tsql-scout run-query --sql "SELECT TOP (10) ProductId FROM dbo.Products ORDER BY ProductId" --max-rows 10 --timeout-seconds 30
 ```
 
-Replace the example identifiers with verified schema names. Prefer one table over a whole schema. Use an ordered `TOP` to bound server work. The default result limit is 200 rows and the maximum is 1,000. Check `success` and `error` before interpreting `data`. TSQL Scout 2.0 defaults to compact JSON. Use `--output detailed` (alias `--output json`) for named rows and full schema objects. In compact JSON match `Rows` to `Columns` by position and check `Truncated`. For schema arrays use `ColumnFields`.
+Replace the example identifiers with verified schema names. Prefer one table over a whole schema. Use an ordered `TOP` to bound server work. The default result limit is 200 rows and the maximum is 1,000. Check `success` and `error` before interpreting `data`. TSQL Scout 2.1 defaults to compact JSON. Use `--output detailed` (alias `--output json`) for named rows and full schema objects. In compact JSON match `Rows` to `Columns` by position and check `Truncated`. For schema arrays use `ColumnFields`.
+
+## Discover names and inspect objects
+
+```sh
+tsql-scout search CustomerId --type column --max-rows 50
+tsql-scout search Customers --type table
+tsql-scout describe alpha.Customers
+tsql-scout definition alpha.RecentCustomers
+tsql-scout capabilities --connected
+```
+
+Search uses exact literal names, including `%` and `_`, across visible schemas. Supported search types are `column`, `table`, `view`, `procedure`, `function`, `trigger`, `type`, `constraint` and `synonym`. Column search includes table and view columns. Describe returns object identity, columns and parameters; definition returns module text when available. These commands require a two-part `schema.name` in the current database. For unusual identifiers use `[schema.with.dot].[name]]with.bracket]`; do not supply cross-database names.
+
+Check `data.Status` before interpreting an inspection: `found`, `missing-or-invisible`, `ambiguous`, `non-module`, `encrypted`, `denied` or `unavailable`. Do not infer encryption merely from null text. `capabilities --connected` opts into normal connection resolution and reports effective permission checks as granted, denied or unknown. Object grants can differ from scope-level checks, and unknown does not mean denied.
+
+## Traverse relationships and dependencies
+
+```sh
+tsql-scout relationships alpha.Customer --direction both --depth 2
+tsql-scout dependencies alpha.RecentCustomers --direction outgoing --depth 3
+tsql-scout relationships alpha.Customer --direction incoming --infer --max-rows 100
+```
+
+Both graph commands default to both directions and depth 1. Depth is bounded to 1 through 10, and `--max-rows` limits returned edges (default 200, maximum 1,000). `--timeout-seconds` applies per catalog query. Outgoing means referencing to referenced; incoming follows the reverse. Cycle edges appear once, and composite foreign-key columns preserve constraint order.
+
+Graph data uses named `Status`, `Root`, `Direction`, `Depth`, `MetadataVisibility`, `Truncated`, `Nodes` and `Edges` in both JSON modes. Edges contain `Kind`, `Name`, `From`, `To` and ordered `Columns` with `Ordinal`, `FromColumn` and `ToColumn`. Kinds are `foreign-key`, `dependency` and `inferred`. Dependency columns are empty. Check `Truncated` for omitted edges; depth is a separate traversal bound.
+
+Only `relationships --infer` enables inferred joins. These are same-schema, compatible same-name columns pointing to a single-column primary key named `<TableName>Id`, for example `alpha.CustomerNote.CustomerId` to `alpha.Customer.CustomerId`. Treat them as suggestions and verify the join against domain meaning; never present them as declared constraints. Dependencies do not accept `--infer`.
+
+Only visible endpoints are returned. `MetadataVisibility` remains `partial-or-unknown`; empty results cannot prove relationships absent. A hidden or missing root has status `missing-or-invisible`. Dependency catalog denial has status `denied`, and an unavailable catalog has status `unavailable`. Dependencies cover resolved local catalog references, omit hidden, unresolved and cross-database/server endpoints, and cannot establish dynamic SQL dependencies. They require SQL Server 2008 or later; SQL Server 2005 reports `unavailable` for this command. Do not guess omitted names or treat partial metadata as a complete graph.
 
 TSQL Scout supports read-only queries. Do not attempt writes, migrations, stored procedure execution or hook management. Explain the limitation if asked.
 
