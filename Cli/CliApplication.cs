@@ -24,6 +24,21 @@ internal static class CliApplication
             return 0;
         }
 
+        if (Discovery.Find(parseResult.Command.Name) is { RequiresConnection: false } localCommand)
+        {
+            try
+            {
+                var data = await localCommand.ExecuteAsync(parseResult.Command, null!);
+                return await ResultWriter.WriteAsync(parseResult.Command.OutputFormat,
+                    ResultEnvelope.CreateSuccess(parseResult.Command.Name, null, Array.Empty<string>(), data));
+            }
+            catch (Exception ex)
+            {
+                return await WriteFailureAsync(ex.Message, parseResult.Command.Name, null,
+                    errorType: ex.GetType().Name, format: parseResult.Command.OutputFormat);
+            }
+        }
+
         var cacheStore = new ConnectionCacheStore();
         if (parseResult.Command.Name == CommandNames.ShowConnectionCache)
         {
@@ -98,6 +113,7 @@ internal static class CliApplication
                 CommandNames.GetDatabaseSchema => await schemaService.GetDatabaseSchemaAsync(connection, parseResult.Command.SchemaFilter, parseResult.Command.TableFilter, parseResult.Command.CancellationToken),
                 CommandNames.GetTableSchema => await schemaService.GetTableSchemaAsync(connection, parseResult.Command.TableName!, parseResult.Command.CancellationToken),
                 CommandNames.RunQuery => await queryService.ExecuteReadOnlyQueryAsync(connection, parseResult.Command.Sql!, parseResult.Command.MaxRows, parseResult.Command.TimeoutSeconds, parseResult.Command.CancellationToken),
+                _ when Discovery.Find(parseResult.Command.Name) is { } discovery => await discovery.ExecuteAsync(parseResult.Command, connection),
                 _ => throw new InvalidOperationException($"Unsupported command '{parseResult.Command.Name}'.")
             };
 

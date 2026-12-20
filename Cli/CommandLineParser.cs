@@ -38,6 +38,16 @@ internal static class CommandLineParser
                 continue;
             }
 
+            var discovery = Discovery.Find(command.Name);
+            if (discovery is not null)
+            {
+                var option = token.ToLowerInvariant();
+                if (!IsSharedOption(option) && !(discovery.Options?.Contains(option) ?? false))
+                    throw new CommandLineException($"Unknown option '{token}' for command '{command.Name}'.");
+                if (discovery.ParseOption is not null && discovery.ParseOption(command, args, ref index))
+                    continue;
+            }
+
             switch (token.ToLowerInvariant())
             {
                 case "--connection-cache":
@@ -71,6 +81,9 @@ internal static class CommandLineParser
                 case "--schema":
                     command.SchemaFilter = ReadValue(args, ref index, token);
                     break;
+                case "--type" when command.Name.Equals("search", StringComparison.OrdinalIgnoreCase):
+                    command.SearchType = ReadValue(args, ref index, token);
+                    break;
                 case "--table":
                     command.TableFilter = ReadValue(args, ref index, token);
                     break;
@@ -99,7 +112,7 @@ internal static class CommandLineParser
     }
 
     public static string BuildHelpText() =>
-        """
+        $$"""
         TSQL Scout helps agents inspect SQL Server faster.
         Usage: tsql-scout <command> [options]
 
@@ -110,6 +123,7 @@ internal static class CommandLineParser
           run-query (--sql <sql> | --file <path>)
           show-connection-cache
           clear-connection-cache
+        {{string.Join(Environment.NewLine, Discovery.Commands.Select(c => "  " + c.Help))}}
 
         Connection options:
           --connection-string <value>
@@ -147,6 +161,16 @@ internal static class CommandLineParser
         if (!IsKnownCommand(command.Name))
         {
             throw new CommandLineException($"Unknown command '{command.Name}'.");
+        }
+
+        if (Discovery.Find(command.Name) is { } discovery)
+        {
+            command.TimeoutSeconds ??= 30;
+            command.MaxRows ??= 200;
+            if (command.MaxRows > 1000)
+                throw new CommandLineException("--max-rows must not exceed 1000.");
+            discovery.Validate(command);
+            return;
         }
 
         if (command.Name is CommandNames.ShowConnectionCache or CommandNames.ClearConnectionCache)
@@ -202,10 +226,20 @@ internal static class CommandLineParser
             or CommandNames.GetTableSchema
             or CommandNames.RunQuery
             or CommandNames.ShowConnectionCache
-            or CommandNames.ClearConnectionCache;
+            or CommandNames.ClearConnectionCache || Discovery.Find(name) is not null;
+
+    private static bool IsSharedOption(string option) => option is
+        "--connection-string" or "--server" or "--database" or "--user" or "--password"
+        or "--integrated-security" or "--encrypt" or "--trust-server-certificate"
+        or "--connection-cache" or "--output" or "--max-rows" or "--timeout-seconds";
 
     private static void AssignPositional(ParsedCommand command, string value)
     {
+        if (Discovery.Find(command.Name) is { } discovery)
+        {
+            discovery.AssignPositional(command, value);
+            return;
+        }
         if (command.Name == CommandNames.GetTableSchema)
         {
             command.TableName ??= value;
@@ -271,7 +305,7 @@ internal static class CommandLineParser
         };
 }
 
-internal sealed class ParsedCommand
+internal sealed partial class ParsedCommand
 {
     public ParsedCommand(string name)
     {
@@ -279,6 +313,8 @@ internal sealed class ParsedCommand
     }
 
     public string Name { get; set; }
+    public string? SearchTerm { get; set; }
+    public string? SearchType { get; set; }
     public ConnectionOptions ConnectionOptions { get; } = new();
     public bool UseConnectionCache { get; set; }
     public string? SchemaFilter { get; set; }
