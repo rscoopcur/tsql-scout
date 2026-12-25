@@ -82,7 +82,7 @@ internal sealed class ConnectionCacheStore
         return path is null ? null : new DateTimeOffset(File.GetLastWriteTimeUtc(path));
     }
 
-    private string? GetEffectiveCachePath()
+    internal string? GetEffectiveCachePath()
     {
         if (File.Exists(CachePath))
         {

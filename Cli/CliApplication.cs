@@ -83,7 +83,7 @@ internal static class CliApplication
                 cachedOptions = await cacheStore.LoadAsync(migrateLegacy: !diagnostic);
             if (diagnostic)
             {
-                parseResult.Command.DiagnosticCachePath = cacheStore.CachePath;
+                parseResult.Command.DiagnosticCachePath = cachedOptions is null ? cacheStore.CachePath : cacheStore.GetEffectiveCachePath();
                 if (cachedOptions is not null)
                     parseResult.Command.DiagnosticCacheModifiedUtc = cacheStore.GetModifiedUtc();
             }

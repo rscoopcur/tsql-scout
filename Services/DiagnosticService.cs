@@ -93,17 +93,17 @@ internal sealed class DiagnosticService
                 }
                 catch (SqlException ex)
                 {
-                    return Report(SqlFailureStatus(ex.Number), "selected-session estimated plan",
+                    return Report(cancellation.IsCancellationRequested ? "timeout" : SqlFailureStatus(ex.Number), "selected-session estimated plan",
                         "Estimated plan unavailable or denied; no execution fallback. The isolated connection is closed.");
                 }
                 catch (SqlServerToolException ex) when (ex.ErrorType == "PlanUnavailable")
                 {
-                    return Report("unavailable", "selected-session estimated plan",
+                    return Report(cancellation.IsCancellationRequested ? "timeout" : "unavailable", "selected-session estimated plan",
                         "Engine did not return the expected estimated-plan result. No execution fallback.");
                 }
                 catch (System.Xml.XmlException)
                 {
-                    return Report("unavailable", "selected-session estimated plan",
+                    return Report(cancellation.IsCancellationRequested ? "timeout" : "unavailable", "selected-session estimated plan",
                         "Estimated plan exceeded the safe XML bound or could not be interpreted. No execution fallback.");
                 }
             }
@@ -155,8 +155,9 @@ internal sealed class DiagnosticService
         }
         catch (SqlException ex)
         {
-            throw new SqlServerToolException("SQL diagnostic " + SqlFailureStatus(ex.Number) +
-                " (SQL error number " + ex.Number + "); SQL text, server error details and credentials withheld.", "Diagnostic" + SqlFailureStatus(ex.Number));
+            var failure = cancellation.IsCancellationRequested ? "timeout" : SqlFailureStatus(ex.Number);
+            throw new SqlServerToolException("SQL diagnostic " + failure +
+                " (SQL error number " + ex.Number + "); SQL text, server error details and credentials withheld.", "Diagnostic" + failure);
         }
         catch (OperationCanceledException)
         {
@@ -167,7 +168,7 @@ internal sealed class DiagnosticService
     internal static string SqlFailureStatus(int number) => number switch
     {
         229 or 230 or 262 or 297 or 300 or 916 or 15247 or 15151 => "denied",
-        -2 => "timeout",
+        -2 or 1222 => "timeout",
         _ => "unavailable"
     };
 
@@ -227,7 +228,7 @@ internal sealed class DiagnosticService
              !string.Equals(target.RequestedDatabase, target.ActualDatabase, StringComparison.Ordinal)) ||
             (expectedDatabase is not null && !string.Equals(expectedDatabase, target.ActualDatabase, StringComparison.Ordinal)) ||
             (expectedServer is not null && !string.Equals(expectedServer, target.ActualServer, StringComparison.OrdinalIgnoreCase)))
-            throw new SqlServerToolException("Opened session target did not match the explicitly selected identity. No diagnostic query submitted.", "TargetMismatch");
+            throw new SqlServerToolException("Opened session target did not match the explicitly selected identity. No workload diagnostic query submitted.", "TargetMismatch");
     }
 
     private static readonly PermissionRequirement[] Checks =
@@ -263,13 +264,14 @@ internal sealed class DiagnosticService
             catch (SqlException ex) when (ex.Number != -2)
             { permissions[check.Key] = SqlFailureStatus(ex.Number) == "denied" ? "unknown" : "unavailable"; }
         }
+        cancellation.ThrowIfCancellationRequested();
         return permissions;
     }
 
     private static async Task<QueryResult> ReadRowsAsync(SqlConnection connection, string statement,
         int limit, int timeout, CancellationToken cancellation, QualifiedObjectName? table = null)
     {
-        await using var query = new SqlCommand(statement, connection) { CommandTimeout = timeout };
+        await using var query = new SqlCommand(statement.TrimEnd().TrimEnd(';') + " OPTION (MAXDOP 1);", connection) { CommandTimeout = timeout };
         query.Parameters.Add("@take", SqlDbType.Int).Value = limit + 1;
         AddTable(query, table);
         await using var reader = await query.ExecuteReaderAsync(CommandBehavior.SingleResult, cancellation);
@@ -369,7 +371,7 @@ internal sealed class DiagnosticService
             LEFT JOIN sys.columns c ON c.object_id=ic.object_id AND c.column_id=ic.column_id
             {usageJoin}
             WHERE t.is_ms_shipped=0 AND (@schema IS NULL OR (s.name=@schema AND t.name=@table))
-            ORDER BY s.name,t.name,i.index_id,ic.key_ordinal,ic.index_column_id;
+            ORDER BY s.name,t.name,i.index_id,CASE WHEN ic.key_ordinal=0 THEN 1 ELSE 0 END,ic.key_ordinal,ic.index_column_id;
             """;
     }
 

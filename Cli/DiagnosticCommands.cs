@@ -60,6 +60,15 @@ internal static partial class Discovery
         if (command.UseConnectionCache)
             throw new CommandLineException("Diagnostics do not save or migrate connection profiles.");
         var options = command.ConnectionOptions;
+        if (options.ConnectionString is not null && string.IsNullOrWhiteSpace(options.ConnectionString))
+            throw new CommandLineException("Explicit connection string is empty.");
+        if (options.Server is not null && string.IsNullOrWhiteSpace(options.Server) ||
+            options.Database is not null && string.IsNullOrWhiteSpace(options.Database) ||
+            options.User is not null && string.IsNullOrWhiteSpace(options.User) ||
+            options.Password is not null && string.IsNullOrWhiteSpace(options.Password))
+            throw new CommandLineException("Explicit connection fields cannot be empty.");
+        if (options.User is not null && options.IntegratedSecurity == true)
+            throw new CommandLineException("Conflicting authentication options.");
         // Do not silently reuse another target's credentials or endpoint in an operational diagnostic.
         if (!string.IsNullOrWhiteSpace(options.ConnectionString))
         {

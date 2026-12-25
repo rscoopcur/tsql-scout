@@ -22,6 +22,7 @@ internal static class CommandLineParser
         }
 
         var command = new ParsedCommand(commandName);
+        var diagnosticOptions = Discovery.IsDiagnostic(commandName) ? new HashSet<string>(StringComparer.OrdinalIgnoreCase) : null;
         while (index < args.Count)
         {
             var token = args[index];
@@ -38,6 +39,8 @@ internal static class CommandLineParser
                 continue;
             }
 
+            if (diagnosticOptions is not null && !diagnosticOptions.Add(token))
+                throw new CommandLineException("Duplicate diagnostic option.");
             var discovery = Discovery.Find(command.Name);
             if (discovery is not null)
             {
@@ -88,13 +91,9 @@ internal static class CommandLineParser
                     command.TableFilter = ReadValue(args, ref index, token);
                     break;
                 case "--sql":
-                    if (Discovery.IsDiagnostic(command.Name) && command.Sql is not null)
-                        throw new CommandLineException("Duplicate SQL option.");
                     command.Sql = ReadValue(args, ref index, token);
                     break;
                 case "--file":
-                    if (Discovery.IsDiagnostic(command.Name) && command.SqlFilePath is not null)
-                        throw new CommandLineException("Duplicate SQL file option.");
                     command.SqlFilePath = ReadValue(args, ref index, token);
                     break;
                 case "--max-rows":

@@ -70,6 +70,10 @@ public class DiagnosticsTests
         Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--database", "other"]));
         Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--connection-string", "Server=one", "--database", "two"]));
         Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--server", "one", "--database", "two", "--user", "reader"]));
+        Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--connection-string", ""]));
+        Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--database", "one", "--database", "two", "--server", "server"]));
+        Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--server", "one", "--database", "two", "--user", "reader", "--password", "synthetic", "--integrated-security", "true"]));
+        Assert.Throws<CommandLineException>(() => CommandLineParser.Parse([name, "--timeout-seconds", "301"]));
     }
 
     [Fact]

@@ -108,14 +108,35 @@ internal static class EstimatedPlan
         await using (var enable = new SqlCommand("SET SHOWPLAN_XML ON;", isolatedConnection) { CommandTimeout = timeout })
             await enable.ExecuteNonQueryAsync(cancellationToken);
         await using var command = new SqlCommand(sql, isolatedConnection) { CommandTimeout = timeout };
-        await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken);
-        if (!await reader.ReadAsync(cancellationToken) || reader.FieldCount != 1 || reader.IsDBNull(0) ||
-            !reader.GetDataTypeName(0).Equals("nvarchar", StringComparison.OrdinalIgnoreCase))
-            throw new SqlServerToolException("Engine did not return an estimated plan; no result data is exposed.", "PlanUnavailable");
-        // SET SHOWPLAN_XML returns nvarchar(max), unlike the XML-typed query-plan DMV.
-        // Stream the text and validate the ShowPlanXML root without retaining it.
-        using var text = reader.GetTextReader(0);
-        return Summarize(text);
+        void Cancel() { try { command.Cancel(); } catch { /* session is always disposed */ } }
+        using var interruption = cancellationToken.Register(Cancel);
+        try
+        {
+            await using var reader = await command.ExecuteReaderAsync(System.Data.CommandBehavior.SequentialAccess, cancellationToken);
+            try
+            {
+                if (!await reader.ReadAsync(cancellationToken) || reader.FieldCount != 1 || reader.IsDBNull(0) ||
+                    !reader.GetDataTypeName(0).Equals("nvarchar", StringComparison.OrdinalIgnoreCase))
+                    throw new SqlServerToolException("Engine did not return an estimated plan; no result data is exposed.", "PlanUnavailable");
+                // SET SHOWPLAN_XML returns nvarchar(max), unlike the XML-typed query-plan DMV.
+                // Stream the text and validate the ShowPlanXML root without retaining it.
+                using var text = reader.GetTextReader(0);
+                var result = Summarize(text);
+                cancellationToken.ThrowIfCancellationRequested();
+                return result;
+            }
+            catch
+            {
+                // Stop before disposal drains an oversized/failed plan stream.
+                Cancel();
+                throw;
+            }
+        }
+        catch
+        {
+            Cancel();
+            throw;
+        }
     }
 }
 
