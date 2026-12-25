@@ -108,11 +108,12 @@ public sealed class DiagnosticFixtureTests
             static string? Status(JsonElement envelope) => Data(envelope).GetProperty("Status").GetString();
 
             var doctorA = await Run(diagA, "doctor", "--expect-database", dbA);
-            Assert.True(doctorA.GetProperty("success").GetBoolean());
+            Assert.True(doctorA.GetProperty("success").GetBoolean(), doctorA.GetRawText());
             Assert.Equal("connected", Status(doctorA));
             Assert.Equal(dbA, Data(doctorA).GetProperty("Target").GetProperty("ActualDatabase").GetString());
             Assert.Equal(major, Data(doctorA).GetProperty("Target").GetProperty("MajorVersion").GetInt32());
             var doctorB = await Run(diagB, "doctor", "--expect-database", dbB);
+            Assert.True(doctorB.GetProperty("success").GetBoolean(), doctorB.GetRawText());
             Assert.Equal(dbB, Data(doctorB).GetProperty("Target").GetProperty("ActualDatabase").GetString());
             Assert.Equal("denied", Data(doctorB).GetProperty("Capabilities").GetProperty("EstimatedPlan").GetString());
             Assert.Equal("denied", Data(doctorB).GetProperty("Capabilities").GetProperty("PartitionStatistics").GetString());

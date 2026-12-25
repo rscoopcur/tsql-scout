@@ -151,7 +151,7 @@ internal sealed class DiagnosticService
         catch (SqlException ex)
         {
             throw new SqlServerToolException("SQL diagnostic " + SqlFailureStatus(ex.Number) +
-                "; SQL text, server error details and credentials withheld.", "Diagnostic" + SqlFailureStatus(ex.Number));
+                " (SQL error number " + ex.Number + "); SQL text, server error details and credentials withheld.", "Diagnostic" + SqlFailureStatus(ex.Number));
         }
         catch (OperationCanceledException)
         {
@@ -189,8 +189,8 @@ internal sealed class DiagnosticService
             var major = int.TryParse(version?.Split('.')[0], out var number) ? number : 0;
             target = new(builder.DataSource, string.IsNullOrWhiteSpace(builder.InitialCatalog) ? null : builder.InitialCatalog,
                 source, ReadString(0), ReadString(1), version, ReadString(3), major,
-                reader.IsDBNull(4) ? 0 : reader.GetInt32(4), ReadString(5),
-                reader.IsDBNull(6) ? null : reader.GetInt32(6),
+                reader.IsDBNull(4) ? 0 : Convert.ToInt32(reader.GetValue(4)), ReadString(5),
+                reader.IsDBNull(6) ? null : Convert.ToInt32(reader.GetValue(6)),
                 reader.IsDBNull(7) ? null : Convert.ToInt32(reader.GetValue(7)),
                 builder.IntegratedSecurity ? "integrated" : builder.Authentication.ToString() != "NotSpecified"
                     ? builder.Authentication.ToString() : "sql-login",
