@@ -11,7 +11,10 @@ if [[ "${GITHUB_ACTIONS:-}" == true ]]; then printf '::add-mask::%s\n' "$passwor
 name="tsql-scout-fixture-$(openssl rand -hex 8)"
 created=false
 cleanup() {
-  if [[ "$created" == true ]]; then "$engine" rm -f "$name" >/dev/null 2>&1 || true; fi
+  if [[ "$created" == true ]] && ! "$engine" rm -f "$name" >/dev/null 2>&1; then
+    echo "Fixture cleanup blocked for $name; remove only that disposable container." >&2
+    exit 1
+  fi
   unset password MSSQL_SA_PASSWORD TSCOUT_FIXTURE_ADMIN SQLCMDPASSWORD
 }
 trap cleanup EXIT
@@ -33,6 +36,13 @@ for _ in {1..90}; do
   sleep 2
 done
 [[ "$ready" == true ]] || { echo "Dedicated SQL fixture did not become ready." >&2; exit 1; }
+# Public engine build only; don't echo connection strings or credentials.
+"$engine" exec -e SQLCMDPASSWORD "$name" sh -c '
+  for tool in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+    if [ -x "$tool" ]; then exec "$tool" -C -S localhost -U sa -l 5 -Q "$1"; fi
+  done
+  exit 1
+' sh "SELECT CAST(SERVERPROPERTY('ProductVersion') AS nvarchar(128)) AS FixtureProductVersion"
 export TSCOUT_FIXTURE_ISOLATED=YES
 export TSCOUT_FIXTURE_ADMIN="Server=127.0.0.1,$port;Database=master;User ID=sa;Password=$password;Encrypt=true;TrustServerCertificate=true;Connect Timeout=5"
 export TSCOUT_FIXTURE_CLI="$PWD/bin/Release/net10.0/tsql-scout.dll"

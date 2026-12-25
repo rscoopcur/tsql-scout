@@ -82,12 +82,13 @@ public sealed class DiagnosticFixtureTests
             var diagB = Login(builder, dbB, diagName, diagPassword);
             var readerA = Login(builder, dbA, readerName, readerPassword);
 
-            async Task<JsonElement> Run(string connection, params string[] args)
+            async Task<JsonElement> Run(string? connection, params string[] args)
             {
                 var start = new ProcessStartInfo("dotnet") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
                 start.ArgumentList.Add(cli);
                 foreach (var arg in args) start.ArgumentList.Add(arg);
-                start.Environment["TSCOUT_CONNECTION_STRING"] = connection;
+                if (connection is null) start.Environment.Remove("TSCOUT_CONNECTION_STRING");
+                else start.Environment["TSCOUT_CONNECTION_STRING"] = connection;
                 start.Environment["XDG_DATA_HOME"] = localData;
                 using var process = Process.Start(start) ?? throw new InvalidOperationException("CLI failed to start.");
                 var stdout = process.StandardOutput.ReadToEndAsync();
@@ -128,6 +129,31 @@ public sealed class DiagnosticFixtureTests
             var staleLogin = new SqlConnectionStringBuilder(diagA) { Password = marker }.ConnectionString;
             Assert.False((await Run(staleLogin, "doctor")).GetProperty("success").GetBoolean());
             Assert.Equal(stale, await File.ReadAllTextAsync(staleCacheFile));
+            var actualServer = Data(doctorA).GetProperty("Target").GetProperty("ActualServer").GetString()!;
+            Assert.Equal("connected", Status(await Run(diagA, "doctor", "--expect-server", actualServer)));
+            Assert.False((await Run(diagA, "doctor", "--expect-server", "Wrong_" + suffix)).GetProperty("success").GetBoolean());
+            var connectedCapabilities = await Run(diagA, "capabilities", "--connected");
+            Assert.Equal("granted", Data(connectedCapabilities).GetProperty("Permissions")
+                .GetProperty(major >= 16 ? "server.viewServerPerformanceState" : "server.viewServerState").GetString());
+
+            // Exercise the legacy cached profile read path with only disposable credentials.
+            // No environment override, no migration or profile rewrite, accurate cache age/path.
+            File.Delete(staleCacheFile);
+            var legacyDir = Path.Combine(localData, "SqlServerMcp");
+            Directory.CreateDirectory(legacyDir);
+            var legacyFile = Path.Combine(legacyDir, "sqlserver-mcp.connection.json");
+            var cached = JsonSerializer.Serialize(new { server = builder.DataSource, database = dbA,
+                user = diagName, password = diagPassword, integratedSecurity = false, encrypt = true, trustServerCertificate = true });
+            await File.WriteAllTextAsync(legacyFile, cached);
+            var cachedDoctor = await Run(null, "doctor", "--expect-database", dbA);
+            Assert.Equal("connected", Status(cachedDoctor));
+            var cacheInfo = Data(cachedDoctor).GetProperty("Data");
+            Assert.True(cacheInfo.GetProperty("UsedCache").GetBoolean());
+            Assert.Equal(legacyFile, cacheInfo.GetProperty("CachePath").GetString());
+            Assert.True(cacheInfo.GetProperty("CacheAgeSeconds").GetDouble() >= 0);
+            Assert.False(File.Exists(staleCacheFile));
+            Assert.True(string.Equals(cached, await File.ReadAllTextAsync(legacyFile), StringComparison.Ordinal),
+                "Diagnostic modified the isolated cache.");
 
             var indexes = await Run(diagA, "indexes", "dbo.Fixture", "--max-rows", "20");
             Assert.Equal("observed", Status(indexes));
@@ -215,6 +241,8 @@ public sealed class DiagnosticFixtureTests
             var after = await Run(diagA, "run-query", "--sql", "SELECT 1 AS Result");
             Assert.True(after.GetProperty("success").GetBoolean());
             Assert.Equal(1, Data(after).GetProperty("Rows")[0][0].GetInt32());
+            Assert.False(File.Exists(staleCacheFile), "Diagnostic unexpectedly created a cache.");
+            Assert.False((await File.ReadAllTextAsync(legacyFile)).Contains(marker), "Workload marker entered the fixture cache.");
         }
         finally
         {
