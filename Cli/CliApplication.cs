@@ -15,7 +15,8 @@ internal static class CliApplication
         }
         catch (CommandLineException ex)
         {
-            return await WriteFailureAsync(ex.Message, "parse-command", null);
+            return await WriteFailureAsync(args.Length > 0 && Discovery.IsDiagnostic(args[0])
+                ? "Invalid diagnostic arguments. See command help." : ex.Message, "parse-command", null);
         }
 
         if (parseResult.ShowHelp)
@@ -39,6 +40,7 @@ internal static class CliApplication
             }
         }
 
+        var diagnostic = Discovery.IsDiagnostic(parseResult.Command.Name);
         var cacheStore = new ConnectionCacheStore();
         if (parseResult.Command.Name == CommandNames.ShowConnectionCache)
         {
@@ -76,19 +78,26 @@ internal static class CliApplication
         try
         {
             // A complete connection string already supplies every connection setting.
-            if (string.IsNullOrWhiteSpace(parseResult.Command.ConnectionOptions.ConnectionString))
-                cachedOptions = await cacheStore.LoadAsync();
+            if (string.IsNullOrWhiteSpace(parseResult.Command.ConnectionOptions.ConnectionString) &&
+                (!diagnostic || !parseResult.Command.ConnectionOptions.HasAnyExplicitValue))
+                cachedOptions = await cacheStore.LoadAsync(migrateLegacy: !diagnostic);
+            if (diagnostic)
+            {
+                parseResult.Command.DiagnosticCachePath = cacheStore.CachePath;
+                if (cachedOptions is not null)
+                    parseResult.Command.DiagnosticCacheModifiedUtc = cacheStore.GetModifiedUtc();
+            }
         }
         catch (Exception ex)
         {
-            return await WriteFailureAsync($"Failed to load the cached connection profile: {ex.Message}", parseResult.Command.Name, null);
+            return await WriteFailureAsync(diagnostic ? "Cached profile unavailable." : $"Failed to load the cached connection profile: {ex.Message}", parseResult.Command.Name, null, format: parseResult.Command.OutputFormat);
         }
 
         if (!SqlServerConnectionDefaults.TryResolve(parseResult.Command.ConnectionOptions, cachedOptions, out var connection, out var resolveError))
         {
             if (fromEnvironment)
                 resolveError = $"Invalid {SqlServerConnectionDefaults.EnvironmentKey} value.";
-            return await WriteFailureAsync(resolveError, parseResult.Command.Name, null);
+            return await WriteFailureAsync(resolveError, parseResult.Command.Name, null, format: parseResult.Command.OutputFormat);
         }
 
         if (fromEnvironment)
@@ -117,17 +126,20 @@ internal static class CliApplication
                 _ => throw new InvalidOperationException($"Unsupported command '{parseResult.Command.Name}'.")
             };
 
+            var outputConnection = data is DiagnosticReport report
+                ? connection with { User = null, Database = report.Target.ActualDatabase ?? connection.Database }
+                : connection;
             return await ResultWriter.WriteAsync(
                 parseResult.Command.OutputFormat,
-                ResultEnvelope.CreateSuccess(parseResult.Command.Name, connection, warnings, data));
+                ResultEnvelope.CreateSuccess(parseResult.Command.Name, outputConnection, warnings, data));
         }
         catch (SqlServerToolException ex)
         {
-            return await WriteFailureAsync(ex.Message, parseResult.Command.Name, connection, warnings, ex.ErrorType, parseResult.Command.OutputFormat);
+            return await WriteFailureAsync(ex.Message, parseResult.Command.Name, diagnostic ? connection with { User = null } : connection, warnings, ex.ErrorType, parseResult.Command.OutputFormat);
         }
         catch (Exception ex)
         {
-            return await WriteFailureAsync(ex.Message, parseResult.Command.Name, connection, warnings, ex.GetType().Name, parseResult.Command.OutputFormat);
+            return await WriteFailureAsync(diagnostic ? "Diagnostic unavailable; details withheld to protect SQL and credentials." : ex.Message, parseResult.Command.Name, diagnostic ? connection with { User = null } : connection, warnings, ex.GetType().Name, parseResult.Command.OutputFormat);
         }
     }
 

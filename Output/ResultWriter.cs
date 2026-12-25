@@ -26,7 +26,13 @@ internal static class ResultWriter
     }
 
     private static ResultEnvelope WithNamedRows(ResultEnvelope envelope) =>
-        envelope.Data is QueryResult query ? envelope with { Data = query.WithNamedRows() } : envelope;
+        envelope.Data switch
+        {
+            QueryResult query => envelope with { Data = query.WithNamedRows() },
+            DiagnosticReport { Data: QueryResult diagnosticRows } diagnostic =>
+                envelope with { Data = diagnostic with { Data = diagnosticRows.WithNamedRows() } },
+            _ => envelope
+        };
 
     internal static string Serialize(OutputFormat format, ResultEnvelope envelope) =>
         JsonSerializer.Serialize(format == OutputFormat.Compact

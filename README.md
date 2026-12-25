@@ -87,6 +87,13 @@ describe <schema.name>
 definition <schema.name>
 relationships <schema.name> [--direction <incoming|outgoing|both>] [--depth <1..10>] [--infer]
 dependencies <schema.name> [--direction <incoming|outgoing|both>] [--depth <1..10>]
+doctor | server-info | permissions
+blocking
+slow-queries
+indexes [<schema.table>]
+missing-indexes [<schema.table>]
+table-size [<schema.table>]
+estimated-plan (--sql <select> | --file <path>)
 help <command>
 <command> --help
 --version
@@ -125,6 +132,39 @@ Graph data has `Status`, `Root`, `Direction`, `Depth`, `MetadataVisibility`, `Tr
 `Kind` distinguishes `foreign-key`, `dependency` and `inferred`. Inference is disabled unless `relationships --infer` is supplied. The heuristic suggests compatible same-name columns pointing to a single-column primary key named `<TableName>Id` in the same schema, for example `alpha.CustomerNote.CustomerId` to `alpha.Customer.CustomerId`. These are suggestions, not declared constraints or proof of data integrity. `dependencies --infer` is invalid.
 
 Metadata follows SQL Server permissions. Graph endpoints must both be visible in `sys.objects`; unresolved and cross-database/server dependency names are omitted. `MetadataVisibility` is always `partial-or-unknown`: empty edges do not establish absence of relationships. Missing roots return `missing-or-invisible`; denied dependency catalog access returns `denied`, and unavailable catalogs return `unavailable`. The dependency command uses `sys.sql_expression_dependencies` (SQL Server 2008 or later); SQL Server 2005 returns `unavailable` for that command. Dynamic SQL and runtime references are outside this catalog's coverage. All discovery commands accept the shared output, row-limit and timeout options.
+
+## Read-only performance diagnostics (2.3 preview)
+
+The operational diagnostics from CUR-1024/1025 are an early implementation of part of the 2.3 roadmap, not completion of the 2.2 caching/batching work or 2.3 named profiles/credential migration. They do not connect to servers by themselves; use a connection explicitly selected for this work. Use a least-privilege account and inject its complete connection string, including database, through your secret manager.
+
+~~~sh
+tsql-scout doctor
+tsql-scout blocking --expect-server APPLICATIONSQL --expect-database Sample
+tsql-scout slow-queries --expect-database Sample --max-rows 20
+tsql-scout indexes dbo.Products
+tsql-scout missing-indexes dbo.Products
+tsql-scout table-size --max-rows 25
+tsql-scout estimated-plan --file read-only-parameter-free-query.sql --expect-database Sample
+~~~
+
+- Doctor (also server-info and permissions) verifies actual server name, instance, database, database ID, product version, edition, compatibility level and connection latency. It reports configured authentication/encryption and actual session transport fields when visible, cache source/path/age when loaded, and effective permissions. Unknown transport encryption is not proof of plaintext. The configured endpoint might be an alias or listener; use the actual server name with --expect-server. Database names must match exactly. Diagnostic calls after doctor require an explicitly selected database.
+- These diagnostics use a fresh, non-pooled connection. A complete connection string or environment bypasses the cache; explicit field-based targets require both server and database and do not inherit stale credentials from cache. Without flags or environment a saved profile may be used. They never save or migrate the profile. No credentials, error details or raw workload SQL are emitted. Use --expect-server and --expect-database to fail closed before the diagnostic on a mismatched session.
+- Default 200 rows, maximum 1,000; --timeout-seconds defaults to 30, maximum 300, and bounds the complete diagnostic including connect and permissions. Nested Data uses column names and row arrays in compact mode; detailed/json/text provide named rows. Inspect envelope success, then data.Status, Scope, Capabilities and Data.Truncated; a success envelope can contain an unavailable or limited-visibility report.
+- Blocking returns only requests waiting on other sessions in the selected database. Outside-database, sleeping or special blocker scope is labeled, without collecting other application SQL. Without the proven instance permission, limited-visibility or unknown is returned, never a false "no blockers." An observed empty result is only a point-in-time observation.
+- Slow-queries ranks completed cached query-statistics rows by total elapsed time; includes hashes, plan generation, cache timestamps (server local), counts, CPU, reads and per-execution averages. The compilation database is selected; this does not assert every referenced table is local. No statement text or plan XML is fetched. Counters reset/evict at different times, so do not subtract across generations or treat missing cache rows as zero. Duration and CPU are microseconds; reads are 8 KiB pages.
+- Indexes returns visible catalog metadata (one row per index column, ordered keys/includes; usage counters only if instance permission is proven). An index can span a row-limit boundary; inspect Truncated before using the result to compare covering keys. Table-size reports approximate partition row counts and reserved/used 8 KiB pages including indexes and LOBs. Missing-indexes returns advisory, volatile optimizer suggestions only; verify current index overlap, real execution plans, write costs, locking, space, recovery and representative tests. No DDL is generated or executed.
+- For boxed SQL Server 2019 and earlier, request DMVs require VIEW SERVER STATE; 2022 and later require VIEW SERVER PERFORMANCE STATE. Table-size separately needs VIEW DATABASE STATE + VIEW DEFINITION, or VIEW DATABASE PERFORMANCE STATE + VIEW SECURITY DEFINITION (2022+). Estimated plans need SELECT/object permission and SHOWPLAN on every referenced database. Do not grant broad server or database permissions merely to eliminate limited visibility; review role scope. Unsupported engine editions and versions return unavailable; slow query hashes need SQL Server 2008+. Opt-in live fixture covers SQL Server 2019/2022; other versions are not live-certified by these tests.
+- Estimated-plan validates one SELECT under the existing read-only policy and a SQL syntax parser, refuses multi-batch/side-effect/explicit linked-server or ad-hoc external sources, and enables SHOWPLAN_XML on a dedicated non-pooled session. If SHOWPLAN is denied or fails/times out, no execution fallback occurs and the session closes. SQL compilation can still acquire schema locks; prefer a disposable copy for expensive/unknown queries (views, synonyms, or functions can conceal external references). Returns only bounded summary counts, costs/row estimates and physical operator counts. No raw XML, SQL literals, referenced names or exported plan text; estimates are not actual runtime evidence.
+
+### Test fixture
+
+~~~sh
+dotnet test TsqlScout.slnx -c Release
+bash scripts/test-diagnostics-fixture.sh 2019-latest
+bash scripts/test-diagnostics-fixture.sh 2022-latest
+~~~
+
+The normal suite explicitly skips the live fixture unless the fresh-container harness opts in. Use Docker (or CONTAINER_ENGINE=podman) only on a machine with sufficient spare memory and disk; the harness never connects to an existing SQL endpoint. It creates a new loopback-only SQL Server Developer container with a random credential, two synthetic databases and two identities, verifies diagnostic target/scope, privilege branches, a real blocking wait, known index, plan non-execution, cross-database SHOWPLAN denial, timeout cleanup and private-marker exclusion, then removes only its own fixture. A GitHub Actions matrix verifies the 2019 and 2022 engine versions on independent runners. No customer data or real credentials belong in these tests.
 
 ## Connection settings and precedence
 

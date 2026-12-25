@@ -16,7 +16,6 @@ internal sealed class ConnectionCacheStore
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "TsqlScout");
 
-        Directory.CreateDirectory(baseDirectory);
         CachePath = Path.Combine(baseDirectory, "tsql-scout.connection.json");
         _legacyCachePath = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -24,7 +23,7 @@ internal sealed class ConnectionCacheStore
             "sqlserver-mcp.connection.json");
     }
 
-    public async Task<ConnectionOptions?> LoadAsync()
+    public async Task<ConnectionOptions?> LoadAsync(bool migrateLegacy = true)
     {
         var effectivePath = GetEffectiveCachePath();
         if (effectivePath is null)
@@ -36,10 +35,11 @@ internal sealed class ConnectionCacheStore
         var payload = Unprotect(bytes);
         var options = JsonSerializer.Deserialize<ConnectionOptions>(payload, JsonOptions);
 
-        if (effectivePath == _legacyCachePath && options is not null)
+        if (migrateLegacy && effectivePath == _legacyCachePath && options is not null)
         {
             var normalizedPayload = Protect(JsonSerializer.SerializeToUtf8Bytes(options, JsonOptions));
 
+            Directory.CreateDirectory(Path.GetDirectoryName(CachePath)!);
             await File.WriteAllBytesAsync(CachePath, normalizedPayload);
             TryRestrictPermissions(CachePath);
         }
@@ -52,6 +52,7 @@ internal sealed class ConnectionCacheStore
         var mergedForCache = SqlServerConnectionDefaults.CreatePersistedOptions(cliOptions, cachedOptions, connection);
         var json = JsonSerializer.SerializeToUtf8Bytes(mergedForCache, JsonOptions);
         var payload = Protect(json);
+        Directory.CreateDirectory(Path.GetDirectoryName(CachePath)!);
         await File.WriteAllBytesAsync(CachePath, payload);
         TryRestrictPermissions(CachePath);
     }
@@ -73,6 +74,12 @@ internal sealed class ConnectionCacheStore
         }
 
         return Task.FromResult(deleted);
+    }
+
+    internal DateTimeOffset? GetModifiedUtc()
+    {
+        var path = GetEffectiveCachePath();
+        return path is null ? null : new DateTimeOffset(File.GetLastWriteTimeUtc(path));
     }
 
     private string? GetEffectiveCachePath()

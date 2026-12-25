@@ -88,9 +88,13 @@ internal static class CommandLineParser
                     command.TableFilter = ReadValue(args, ref index, token);
                     break;
                 case "--sql":
+                    if (Discovery.IsDiagnostic(command.Name) && command.Sql is not null)
+                        throw new CommandLineException("Duplicate SQL option.");
                     command.Sql = ReadValue(args, ref index, token);
                     break;
                 case "--file":
+                    if (Discovery.IsDiagnostic(command.Name) && command.SqlFilePath is not null)
+                        throw new CommandLineException("Duplicate SQL file option.");
                     command.SqlFilePath = ReadValue(args, ref index, token);
                     break;
                 case "--max-rows":

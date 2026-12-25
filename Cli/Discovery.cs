@@ -35,6 +35,7 @@ internal static partial class Discovery
         RegisterCapabilityCommands(commands);
         RegisterObjectCommands(commands);
         RegisterGraphCommands(commands);
+        RegisterDiagnosticCommands(commands);
         return commands;
     }
 
@@ -59,6 +60,7 @@ internal static partial class Discovery
     static partial void RegisterCapabilityCommands(List<DiscoveryCommand> commands);
     static partial void RegisterObjectCommands(List<DiscoveryCommand> commands);
     static partial void RegisterGraphCommands(List<DiscoveryCommand> commands);
+    static partial void RegisterDiagnosticCommands(List<DiscoveryCommand> commands);
     static partial void RegisterSearchTypes(List<SearchTypeDescriptor> types);
 }
 

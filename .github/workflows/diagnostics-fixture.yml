@@ -1,0 +1,30 @@
+name: SQL diagnostic fixture
+on:
+  push:
+    paths:
+      - 'Cli/**'
+      - 'Services/**'
+      - 'Configuration/**'
+      - 'TsqlScout.Tests/**'
+      - '*.csproj'
+      - '*.slnx'
+      - 'scripts/test-diagnostics-fixture.sh'
+      - '.github/workflows/diagnostics-fixture.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  two-identities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sql: [2019-latest, 2022-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - name: Fresh disposable SQL Server fixture
+        run: bash scripts/test-diagnostics-fixture.sh "${{ matrix.sql }}"

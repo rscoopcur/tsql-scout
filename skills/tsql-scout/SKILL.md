@@ -1,6 +1,6 @@
 ---
 name: tsql-scout
-description: Use TSQL Scout to inspect Microsoft SQL Server schemas, discover columns and objects, describe objects, read module definitions, traverse foreign keys and dependencies, check capabilities and run bounded read-only T-SQL queries.
+description: Use TSQL Scout to inspect Microsoft SQL Server schemas, discover columns and objects, describe objects, read module definitions, traverse foreign keys and dependencies, check capabilities, diagnose SQL performance and run bounded read-only T-SQL queries.
 ---
 
 # TSQL Scout
@@ -65,6 +65,20 @@ Only `relationships --infer` enables inferred joins. These are same-schema, comp
 Only visible endpoints are returned. `MetadataVisibility` remains `partial-or-unknown`; empty results cannot prove relationships absent. A hidden or missing root has status `missing-or-invisible`. Dependency catalog denial has status `denied`, and an unavailable catalog has status `unavailable`. Dependencies cover resolved local catalog references, omit hidden, unresolved and cross-database/server endpoints, and cannot establish dynamic SQL dependencies. They require SQL Server 2008 or later; SQL Server 2005 reports `unavailable` for this command. Do not guess omitted names or treat partial metadata as a complete graph.
 
 TSQL Scout supports read-only queries. Do not attempt writes, migrations, stored procedure execution or hook management. Explain the limitation if asked.
+
+## Diagnose performance (2.3 preview or later)
+
+~~~sh
+tsql-scout doctor
+tsql-scout blocking --expect-database Sample
+tsql-scout slow-queries --expect-database Sample --max-rows 20
+tsql-scout indexes dbo.Products
+tsql-scout missing-indexes dbo.Products
+tsql-scout table-size dbo.Products
+tsql-scout estimated-plan --file read-only-query.sql --expect-database Sample
+~~~
+
+Confirm exact actual server/instance/database in doctor; use --expect-server (actual server name) and --expect-database for subsequent diagnostics. Diagnostics do not inherit credentials from cache when individual connection fields are supplied; use a full environment connection with explicit database. They never save profiles. Check Status, Scope, Capabilities and nested Data.Truncated before interpreting results. limited-visibility/denied/unknown/unavailable are not proof that a problem is absent. A blocking snapshot with no observed wait is not continuous health. Slow query hash/plan-generation counters are cumulative and volatile, not raw statements or full history; compare per-execution metrics under matching plan generations. Missing-index suggestions are advisory only; never apply them automatically. Estimated-plan returns only summary metadata, not an actual executed plan or raw SQL/XML. If permissions or timeout prevent estimation, do not fall back to execution. Scope permissions to the real need; never grant broad permissions just to get more output. For SQL 2019 and earlier use VIEW SERVER STATE where authorized; SQL 2022+ uses VIEW SERVER PERFORMANCE STATE; partition stats and SHOWPLAN have separate database-scoped permissions. See README for verification and version limits.
 
 ## Save a profile only on request
 
