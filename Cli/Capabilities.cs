@@ -164,7 +164,7 @@ internal static class Capabilities
             await using var sql = new SqlCommand(
                 check.Scope == "DATABASE"
                     ? "SELECT HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @permission)"
-                    : "SELECT HAS_PERMS_BY_NAME(NULL, 'SERVER', @permission)", connection)
+                    : "SELECT HAS_PERMS_BY_NAME(NULL, NULL, @permission)", connection)
             { CommandTimeout = command.TimeoutSeconds ?? 30 };
             sql.Parameters.Add("@permission", System.Data.SqlDbType.NVarChar, 128).Value = check.Permission;
             try

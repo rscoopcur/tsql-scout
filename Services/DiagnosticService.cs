@@ -245,7 +245,7 @@ internal sealed class DiagnosticService
         foreach (var check in Checks.Where(c => target.MajorVersion >= c.MinimumMajor))
         {
             await using var query = new SqlCommand(check.Server
-                ? "SELECT HAS_PERMS_BY_NAME(NULL, 'SERVER', @permission);"
+                ? "SELECT HAS_PERMS_BY_NAME(NULL, NULL, @permission);"
                 : "SELECT HAS_PERMS_BY_NAME(DB_NAME(), 'DATABASE', @permission);", connection)
             { CommandTimeout = timeout };
             query.Parameters.Add("@permission", SqlDbType.NVarChar, 128).Value = check.Name;
