@@ -96,6 +96,11 @@ internal sealed class DiagnosticService
                     return Report(SqlFailureStatus(ex.Number), "selected-session estimated plan",
                         "Estimated plan unavailable or denied; no execution fallback. The isolated connection is closed.");
                 }
+                catch (SqlServerToolException ex) when (ex.ErrorType == "PlanUnavailable")
+                {
+                    return Report("unavailable", "selected-session estimated plan",
+                        "Engine did not return the expected estimated-plan result. No execution fallback.");
+                }
                 catch (System.Xml.XmlException)
                 {
                     return Report("unavailable", "selected-session estimated plan",

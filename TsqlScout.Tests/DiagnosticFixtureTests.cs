@@ -105,7 +105,11 @@ public sealed class DiagnosticFixtureTests
                 return document.RootElement.Clone();
             }
             static JsonElement Data(JsonElement envelope) => envelope.GetProperty("data");
-            static string? Status(JsonElement envelope) => Data(envelope).GetProperty("Status").GetString();
+            static string? Status(JsonElement envelope)
+            {
+                Assert.True(envelope.GetProperty("success").GetBoolean(), envelope.GetRawText());
+                return Data(envelope).GetProperty("Status").GetString();
+            }
 
             var doctorA = await Run(diagA, "doctor", "--expect-database", dbA);
             Assert.True(doctorA.GetProperty("success").GetBoolean(), doctorA.GetRawText());
